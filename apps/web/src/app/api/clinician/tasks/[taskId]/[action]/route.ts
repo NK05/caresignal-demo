@@ -1,6 +1,6 @@
+import { apiBase, clinicianSession } from "../../../../../../lib/demo-session";
 import { NextResponse } from "next/server";
 
-const defaultClinicianUserId = "20000000-0000-4000-8000-000000000001";
 const supportedActions = new Set([
   "assign",
   "acknowledge",
@@ -25,17 +25,12 @@ export async function POST(
     return NextResponse.json({ detail: "Unsupported clinician task action." }, { status: 404 });
   }
 
-  const apiBaseUrl = (process.env.CARESIGNAL_API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000/api/v1").replace(
-    /\/$/,
-    "",
-  );
-  const clinicianUserId =
-    process.env.CARESIGNAL_DEMO_CLINICIAN_USER_ID ?? defaultClinicianUserId;
+  const clinicianUserId = await clinicianSession();
   const requestBody = await request.text();
 
   try {
     const response = await fetch(
-      `${apiBaseUrl}/clinician/tasks/${encodeURIComponent(taskId)}/${action}`,
+      `${apiBase}/clinician/tasks/${encodeURIComponent(taskId)}/${action}`,
       {
         method: "POST",
         cache: "no-store",

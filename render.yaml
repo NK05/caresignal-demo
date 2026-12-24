@@ -1,32 +1,47 @@
+# Synthetic-only, zero-cost topology. API traffic uses HTTPS because free services
+# cannot receive private-network requests. No live AI/Meta connection is enabled.
+envVarGroups:
+  - name: caresignal-synthetic-demo
+    envVars:
+      - key: CARESIGNAL_DEMO_RESET_TOKEN
+        generateValue: true
 services:
   - type: web
     name: caresignal-api
     runtime: python
     plan: free
-    buildCommand: pip install -e apps/api
+    autoDeployTrigger: checksPass
+    buildCommand: python -m pip install -r requirements.txt
     startCommand: uvicorn app.main:app --app-dir apps/api --host 0.0.0.0 --port $PORT
     healthCheckPath: /api/v1/health
     envVars:
+      - fromGroup: caresignal-synthetic-demo
+      - key: PYTHON_VERSION
+        value: "3.12.12"
       - key: CARESIGNAL_ENV
         value: demo
       - key: CARESIGNAL_AUTO_BOOTSTRAP
         value: "true"
       - key: CARESIGNAL_DEMO_RESET_ENABLED
         value: "true"
-      - key: CARESIGNAL_DEMO_RESET_TOKEN
-        generateValue: true
       - key: OPENAI_API_KEY
-        sync: false
+        value: ""
       - key: WHATSAPP_CLOUD_API_ENABLED
         value: "false"
-
   - type: web
     name: caresignal-web
     runtime: node
     plan: free
+    autoDeployTrigger: checksPass
     buildCommand: npm ci && npm run build:web
     startCommand: npm run start --workspace @caresignal/web -- --hostname 0.0.0.0 --port $PORT
     healthCheckPath: /api/health
     envVars:
-      - key: CARESIGNAL_API_URL
-        value: http://caresignal-api:10000/api/v1
+      - fromGroup: caresignal-synthetic-demo
+      - key: NODE_VERSION
+        value: "24"
+      - key: CARESIGNAL_API_ORIGIN
+        fromService:
+          type: web
+          name: caresignal-api
+          envVarKey: RENDER_EXTERNAL_URL

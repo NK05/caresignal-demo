@@ -1,10 +1,13 @@
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth import CurrentPatient
+from app.content import patient_text
 from app.database import get_db
+from app.models import AuditEvent, Channel, Language, ReadingSubmission, SubmissionStatus
 from app.schemas import (
     ConfirmationResponse,
     ConversationActionResponse,
@@ -16,6 +19,7 @@ from app.schemas import (
     CorrectionResponse,
     PatientCareMessageResponse,
     PatientFollowUpResponse,
+    PatientPreferencesRequest,
     PatientProfileResponse,
     ReadingResponse,
     StructuredReadingInput,
@@ -28,6 +32,7 @@ from app.services.conversations import (
     act_on_conversation_submission,
     conversation_state,
     send_conversation_message,
+    start_demo_example,
 )
 from app.services.patient_home import patient_follow_up, patient_profile, sent_patient_messages
 from app.services.readings import (
@@ -60,6 +65,27 @@ def get_profile(
     return patient_profile(db, patient)
 
 
+@router.patch("/preferences", response_model=PatientProfileResponse)
+def update_preferences(
+    request: PatientPreferencesRequest,
+    patient: CurrentPatient,
+    db: Annotated[Session, Depends(get_db)],
+) -> PatientProfileResponse:
+    patient.user.preferred_language = Language(request.preferred_language)
+    db.add(
+        AuditEvent(
+            actor_user_id=patient.user_id,
+            patient_id=patient.id,
+            entity_type="patient_profile",
+            entity_id=patient.id,
+            event_type="patient.language_updated",
+            event_metadata={"preferred_language": request.preferred_language},
+        )
+    )
+    _commit(db)
+    return patient_profile(db, patient)
+
+
 @router.get("/follow-up", response_model=PatientFollowUpResponse)
 def get_follow_up(
     patient: CurrentPatient,
@@ -88,6 +114,20 @@ def get_conversation(
     )
 
 
+@router.post("/conversation/example", response_model=ConversationStateResponse)
+def start_conversation_example(
+    patient: CurrentPatient,
+    db: Annotated[Session, Depends(get_db)],
+) -> ConversationStateResponse:
+    try:
+        response = start_demo_example(db, patient=patient)
+        _commit(db)
+        return response
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 @router.post("/conversation/messages", response_model=ConversationSendResponse)
 def send_message(
     request: ConversationSendRequest,
@@ -100,6 +140,9 @@ def send_message(
         patient=patient,
         actor_user_id=patient.user_id,
         content=request.message,
+        provider_message_id=(
+            f"web:{patient.id}:{request.client_message_id}" if request.client_message_id else None
+        ),
         provider=provider,
         real_whatsapp_configured=False,
     )
@@ -152,6 +195,20 @@ def submit_structured_reading(
     patient: CurrentPatient,
     db: Annotated[Session, Depends(get_db)],
 ) -> SubmissionResponse:
+    existing = db.scalar(
+        select(ReadingSubmission.id)
+        .where(
+            ReadingSubmission.patient_id == patient.id,
+            ReadingSubmission.channel == Channel.APP,
+            ReadingSubmission.status == SubmissionStatus.PENDING_CONFIRMATION,
+        )
+        .limit(1)
+    )
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Resume or reject the pending reading before submitting another.",
+        )
     submission = create_structured_submission(
         db,
         patient=patient,
@@ -183,6 +240,24 @@ def submit_conversational_reading(
     )
     _commit(db)
     return response
+
+
+@router.get("/submissions/pending", response_model=list[SubmissionResponse])
+def get_pending_structured_submissions(
+    patient: CurrentPatient,
+    db: Annotated[Session, Depends(get_db)],
+) -> list[SubmissionResponse]:
+    # Resume older candidates first; never mix another channel or patient's work.
+    pending = db.scalars(
+        select(ReadingSubmission)
+        .where(
+            ReadingSubmission.patient_id == patient.id,
+            ReadingSubmission.channel == Channel.APP,
+            ReadingSubmission.status == SubmissionStatus.PENDING_CONFIRMATION,
+        )
+        .order_by(ReadingSubmission.created_at.asc(), ReadingSubmission.id.asc())
+    ).all()
+    return [SubmissionResponse.model_validate(item) for item in pending]
 
 
 @router.get("/submissions/{submission_id}", response_model=SubmissionResponse)
@@ -223,9 +298,9 @@ def confirm_reading(
         submission=SubmissionResponse.model_validate(submission),
         reading=ReadingResponse.model_validate(reading),
         acknowledgement=(
-            "Reading confirmed. Your care team has been notified for review."
+            patient_text(patient.user.preferred_language, "confirmed_notified")
             if task_sync.care_team_notified
-            else "Reading confirmed."
+            else patient_text(patient.user.preferred_language, "confirmed")
         ),
         evaluation_count=len(evaluations),
         care_team_notified=task_sync.care_team_notified,

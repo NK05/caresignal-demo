@@ -1,9 +1,6 @@
+import { apiBase, patientSession } from "../../../../../../lib/demo-session";
 import { NextResponse } from "next/server";
 
-const apiBase = process.env.CARESIGNAL_API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
-const patientId =
-  process.env.CARESIGNAL_DEMO_CONVERSATION_PATIENT_USER_ID ??
-  "10000000-0000-4000-8000-000000000002";
 
 export async function POST(
   _request: Request,
@@ -14,6 +11,7 @@ export async function POST(
     return NextResponse.json({ detail: "Unsupported conversation action." }, { status: 400 });
   }
   try {
+    const patientId = await patientSession();
     const response = await fetch(
       `${apiBase}/patient/conversation/submissions/${encodeURIComponent(submissionId)}/${action}`,
       {

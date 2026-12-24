@@ -10,8 +10,10 @@ from app.models import (
     Language,
     PatientProfile,
     ReadingSubmission,
+    ReviewTask,
     RuleEvaluation,
     SubmissionStatus,
+    TaskEvidence,
     utc_now,
 )
 from app.rules.engine import evaluate_confirmed_reading
@@ -123,17 +125,17 @@ def confirm_submission(
                 select(RuleEvaluation).where(RuleEvaluation.reading_id == existing_reading.id)
             )
         )
-        if not evaluations:
-            evaluations = evaluate_confirmed_reading(
-                db,
-                reading=existing_reading,
-                evaluated_at=utc_now(),
+        # Confirmation retries are reads of an already committed result. In particular,
+        # resolved evidence must not create a fresh task or bypass explicit reopening.
+        tasks = list(
+            db.scalars(
+                select(ReviewTask)
+                .join(TaskEvidence, TaskEvidence.task_id == ReviewTask.id)
+                .where(TaskEvidence.rule_evaluation_id.in_([item.id for item in evaluations]))
+                .distinct()
             )
-        task_sync = sync_review_tasks(
-            db,
-            evaluations=evaluations,
-            actor_user_id=actor_user_id,
         )
+        task_sync = TaskSyncResult(tasks=tasks, created_task_ids=[], updated_task_ids=[])
         return submission, existing_reading, evaluations, task_sync
     if submission.status is not SubmissionStatus.PENDING_CONFIRMATION:
         raise HTTPException(
@@ -205,6 +207,8 @@ def correct_submission(
     actor_user_id: str,
     language: Language,
     candidate: StructuredReadingInput,
+    original_message: str | None = None,
+    model_request_id: str | None = None,
 ) -> tuple[ReadingSubmission, ReadingSubmission]:
     original = get_owned_submission(
         db,
@@ -228,6 +232,8 @@ def correct_submission(
         language=language,
         candidate=candidate,
         channel=original.channel,
+        original_message=original_message,
+        model_request_id=model_request_id,
     )
     _add_audit_event(
         db,

@@ -1,0 +1,47 @@
+name: Verify synthetic prototype
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OPENAI_API_KEY: ""
+      WHATSAPP_CLOUD_API_ENABLED: "false"
+      CARESIGNAL_AUTO_BOOTSTRAP: "false"
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            apps/api/pyproject.toml
+            requirements.txt
+      - run: npm ci
+      - run: python -m venv .venv
+      - run: .venv/bin/pip install -c requirements.txt -e 'apps/api[dev]'
+      - run: .venv/bin/python -m pytest apps/api/tests
+      - run: .venv/bin/ruff check apps/api
+      - run: npm run check:web
+      - run: npx playwright install --with-deps chromium
+      - name: Verify isolated provider-free browser journeys
+        run: |
+          node scripts/demo.mjs --production > /tmp/caresignal-demo.log 2>&1 &
+          DEMO_PID=$!
+          trap 'kill "$DEMO_PID" 2>/dev/null || true' EXIT
+          node scripts/wait-for-demo.mjs
+          npm run test:e2e

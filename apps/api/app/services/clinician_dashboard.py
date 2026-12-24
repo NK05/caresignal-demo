@@ -184,7 +184,9 @@ def build_task_queue(
     )
 
 
-def build_dashboard(db: Session, *, now: datetime) -> ClinicianDashboardResponse:
+def build_dashboard(
+    db: Session, *, now: datetime, clinician: ClinicianProfile
+) -> ClinicianDashboardResponse:
     current_time = _utc(now)
     all_tasks = list(db.scalars(select(ReviewTask)))
     all_items = [build_task_queue_item(db, task, now=current_time) for task in all_tasks]
@@ -205,6 +207,7 @@ def build_dashboard(db: Session, *, now: datetime) -> ClinicianDashboardResponse
     )
     return ClinicianDashboardResponse(
         generated_at=current_time,
+        current_clinician=_owner_summary(db, clinician.id),
         summary=summary,
         tasks=sorted(
             active_items,

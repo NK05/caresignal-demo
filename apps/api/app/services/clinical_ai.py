@@ -28,10 +28,12 @@ from app.services.clinician_tasks import (
 CASE_BRIEF_SAFETY_NOTE = "AI-generated workflow summary; verify against source records."
 CASE_INSTRUCTIONS = """Summarise only the supplied synthetic confirmed records and deterministic
 rule evidence. Do not diagnose, recommend treatment, assess urgency, or invent facts. Every
-source_record_id must be copied from allowed_source_record_ids. Use the required safety note exactly."""
+source_record_id must be copied from allowed_source_record_ids.
+Use the required safety note exactly."""
 DRAFT_INSTRUCTIONS = """Draft a short patient follow-up using only clinician_outcome and the
 requested language. Do not diagnose, prescribe, change medication, assess urgency, or add facts.
-Do not tell the patient to start, stop, double, or alter medication. Approval must remain required."""
+Do not tell the patient to start, stop, double, or alter medication.
+Approval must remain required."""
 
 
 @dataclass(frozen=True)
@@ -101,17 +103,15 @@ def generate_case_brief(
         {
             "task": detail.task.model_dump(mode="json"),
             "confirmed_readings": [item.model_dump(mode="json") for item in detail.readings],
-            "deterministic_evidence": [
-                item.model_dump(mode="json") for item in detail.evidence
-            ],
+            "deterministic_evidence": [item.model_dump(mode="json") for item in detail.evidence],
             "allowed_source_record_ids": sorted(allowed),
             "required_safety_note": CASE_BRIEF_SAFETY_NOTE,
         }
     )
     brief = result.value
-    if not isinstance(brief, GroundedCaseBrief) or not set(
-        brief.source_record_ids
-    ).issubset(allowed):
+    if not isinstance(brief, GroundedCaseBrief) or not set(brief.source_record_ids).issubset(
+        allowed
+    ):
         raise ClinicianTaskError("AI case brief referenced unavailable source records")
     _audit(
         db,

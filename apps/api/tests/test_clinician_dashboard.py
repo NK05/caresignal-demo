@@ -221,3 +221,12 @@ def test_task_queue_rejects_invalid_filter_values(clinician_client: TestClient) 
     )
 
     assert response.status_code == 422
+
+
+@pytest.mark.parametrize("persona", ["doctor", "nurse"])
+def test_dashboard_reports_authenticated_clinician(clinician_client, persona):
+    response = clinician_client.get(
+        "/api/v1/clinician/dashboard", headers={"X-Demo-Session": USER_IDS[persona]}
+    )
+    assert response.status_code == 200
+    assert response.json()["current_clinician"]["clinician_id"] == CLINICIAN_IDS[persona]

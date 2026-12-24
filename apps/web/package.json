@@ -3,10 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev --turbopack",
-    "build": "next build",
+    "dev": "next dev --webpack",
+    "build": "next build --webpack",
     "start": "next start",
-    "lint": "eslint . --max-warnings=0",
+    "lint": "eslint src eslint.config.mjs next.config.ts postcss.config.mjs vitest.config.ts vitest.setup.ts --max-warnings=0",
     "test": "vitest run"
   },
   "dependencies": {

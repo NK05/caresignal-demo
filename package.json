@@ -12,7 +12,9 @@
     "lint:web": "npm run lint --workspace @caresignal/web",
     "test:web": "npm run test --workspace @caresignal/web",
     "test:e2e": "playwright test",
-    "check:web": "npm run lint:web && npm run test:web && npm run build:web"
+    "check:web": "npm run lint:web && npm run test:web && npm run build:web",
+    "demo": "node scripts/demo.mjs",
+    "demo:production": "node scripts/demo.mjs --production"
   },
   "engines": {
     "node": ">=24"

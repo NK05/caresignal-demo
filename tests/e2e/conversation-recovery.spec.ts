@@ -1,0 +1,91 @@
+import { expect } from "@playwright/test";
+import { resetDemo, submitAndWait, test } from "./helpers";
+import { workspaceDictionary } from "../../apps/web/src/lib/patient-workspace-text";
+import { patientDictionary } from "../../apps/web/src/lib/patient-i18n";
+
+test.beforeEach(async ({ request, baseURL }) => resetDemo(request, baseURL));
+for (const language of ["sn", "nd"] as const) {
+  test(language + " conversation supports offline correction and lost-confirmation recovery", async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: language === "sn" ? 320 : 390, height: 844 });
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route("**/api/patient/conversation", async route => {
+      if (route.request().method() !== "GET") return route.continue();
+      const response = await route.fetch();
+      await held;
+      await route.fulfill({ response });
+    });
+    const initialRequest = page.waitForRequest("**/api/patient/conversation");
+    await page.goto("/patient/conversation", { waitUntil: "domcontentloaded" });
+    await initialRequest;
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+    release();
+    await expect(page.getByLabel("Language / Mutauro / Ulimi")).toBeEnabled();
+    await page.unroute("**/api/patient/conversation");
+    await page.getByLabel("Language / Mutauro / Ulimi").selectOption(language);
+    const ui = workspaceDictionary[language], text = patientDictionary[language];
+    const before = (await (await page.request.get("/api/patient/home")).json()).readings.length;
+    await page.getByRole("button", { name: ui.sampleButton, exact: true }).click();
+    await expect(page.getByText(ui.sampleDraft, { exact: true })).toBeVisible();
+    const initial = await (await page.request.get("/api/patient/conversation")).json();
+    await page.getByRole("button", { name: text.correct, exact: true }).click();
+    const editor = page.getByRole("form", { name: ui.correct, exact: true });
+    await expect(editor.getByLabel(ui.systolic, { exact: true })).toHaveValue(String(initial.pending_submission.candidate_payload.systolic));
+    await editor.getByRole("button", { name: ui.cancel, exact: true }).click();
+    expect((await (await page.request.get("/api/patient/conversation")).json()).pending_submission.id).toBe(initial.pending_submission.id);
+    await page.route("**/api/patient/conversation", async route => {
+      if (route.request().method() !== "POST") return route.continue();
+      const response = await route.fetch();
+      await route.fulfill({ status: response.status(), contentType: "application/json", body: "{" });
+    });
+    await page.getByRole("textbox", { name: text.message, exact: true }).fill(language === "sn" ? "gadzirisa" : "lungisa");
+    await submitAndWait(page, /^\/api\/patient\/conversation$/, () => page.getByRole("button", { name: text.send, exact: true }).click());
+    await expect(page.getByRole("main").getByRole("alert")).toContainText(ui.sendError);
+    const requested = await (await page.request.get("/api/patient/conversation")).json();
+    expect(requested.correction_requested).toBe(true);
+    expect(requested.pending_submission.id).toBe(initial.pending_submission.id);
+    await page.getByRole("button", { name: ui.retry, exact: true }).click();
+    await expect(editor).toBeVisible();
+    await page.unroute("**/api/patient/conversation");
+    await page.reload();
+    await expect(editor).toBeVisible();
+    await editor.getByLabel(ui.systolic, { exact: true }).fill("140");
+    await editor.getByRole("combobox", { name: ui.medication, exact: true }).selectOption("no");
+    await editor.getByRole("combobox", { name: ui.reason, exact: true }).selectOption("forgot");
+    await editor.getByRole("combobox", { name: ui.medication, exact: true }).selectOption("yes");
+    await editor.getByRole("combobox", { name: ui.medication, exact: true }).selectOption("no");
+    await expect(editor.getByRole("combobox", { name: ui.reason, exact: true })).toHaveValue("forgot");
+    await editor.getByLabel(ui.note, { exact: true }).fill("Synthetic corrected context");
+    await page.screenshot({ path: testInfo.outputPath(language + "-correction-editor.png"), fullPage: true });
+    const correctedResponse = page.waitForResponse(response => response.url().endsWith("/correct") && response.request().method() === "POST");
+    await editor.getByRole("button", { name: ui.review, exact: true }).click();
+    expect((await correctedResponse).status()).toBe(201);
+    await expect(page.getByRole("button", { name: text.confirm, exact: true })).toBeVisible();
+    const revised = await (await page.request.get("/api/patient/conversation")).json();
+    expect(revised.pending_source).toBe("structured");
+    expect(revised.correction_requested).toBe(false);
+    expect(revised.pending_submission.candidate_payload).toMatchObject({ systolic: 140, medication_taken: "no", missed_medication_reason_code: "forgot", note: "Synthetic corrected context", measured_at: initial.pending_submission.candidate_payload.measured_at, context_codes: initial.pending_submission.candidate_payload.context_codes });
+    expect((await (await page.request.get("/api/patient/home")).json()).readings.length).toBe(before);
+    await page.reload();
+    await expect(page.getByText("Synthetic corrected context", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: text.confirm, exact: true })).toBeVisible();
+    let drop = true;
+    await page.route("**/api/patient/conversation/*/confirm", async route => {
+      const response = await route.fetch();
+      if (drop) { drop = false; await route.fulfill({ status: 200, contentType: "application/json", body: "{" }); }
+      else await route.fulfill({ response });
+    });
+    await page.getByRole("button", { name: text.confirm, exact: true }).click();
+    await expect(page.getByRole("main").getByRole("alert")).toContainText(ui.actionError);
+    const committed = await (await page.request.get("/api/patient/conversation")).json();
+    expect(committed.pending_submission).toBeNull();
+    await page.getByRole("button", { name: text.confirm, exact: true }).click();
+    await expect(page.getByRole("button", { name: text.confirm, exact: true })).toHaveCount(0);
+    const retried = await (await page.request.get("/api/patient/conversation")).json();
+    expect(retried.messages).toEqual(committed.messages);
+    expect((await (await page.request.get("/api/patient/home")).json()).readings.length).toBe(before + 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+    await page.screenshot({ path: testInfo.outputPath(language + "-corrected-recovered.png"), fullPage: true });
+  });
+}

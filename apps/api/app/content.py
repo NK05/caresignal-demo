@@ -1,6 +1,5 @@
 from app.models import Language
 
-
 PATIENT_TEXT: dict[Language, dict[str, str]] = {
     Language.ENGLISH: {
         "ready": "Please check the extracted details and confirm or correct them.",
@@ -19,7 +18,9 @@ PATIENT_TEXT: dict[Language, dict[str, str]] = {
         "confirmed": "Reading confirmed.",
         "confirmed_notified": "Reading confirmed. Your care team has been notified for review.",
         "cancelled": "Reading cancelled. Nothing was added to your history.",
-        "corrected": "The extracted reading was cancelled. Please send the corrected details.",
+        "corrected": (
+            "Your reading is still unrecorded. Correct the details, then review and confirm them."
+        ),
         "pending": (
             "Please confirm, correct, or cancel the extracted reading before sending another."
         ),
@@ -46,7 +47,7 @@ PATIENT_TEXT: dict[Language, dict[str, str]] = {
         ),
         "cancelled": "Kuverengwa kwakanzurwa. Hapana chawedzerwa munhoroondo yenyu.",
         "corrected": (
-            "Kuverengwa kwakabviswa mumashoko enyu kwakanzurwa. Tumirai mashoko akarurama."
+            "Kuverengwa uku hakusati kwachengetwa. Gadzirisai mashoko, mozotarisa nekusimbisa."
         ),
         "pending": "Ndapota simbisa, gadzirisa, kana kanzura kuverengwa uku musati matumira kumwe.",
         "confirm_command": "Simbisa kuverengwa",
@@ -68,17 +69,14 @@ PATIENT_TEXT: dict[Language, dict[str, str]] = {
         ),
         "confirmed": "Ukubalwa sekuqinisekisiwe.",
         "confirmed_notified": (
-            "Ukubalwa sekuqinisekisiwe. Ithimba lakho lezempilakahle selazisiwe ukuthi "
-            "likuhlole."
+            "Ukubalwa sekuqinisekisiwe. Ithimba lakho lezempilakahle selazisiwe ukuthi likuhlole."
         ),
         "cancelled": "Ukubalwa kukhanseleliwe. Akulalutho olufakwe embalini yakho.",
         "corrected": (
-            "Ukubalwa obekukhitshwe emlayezweni kukhanseleliwe. Thumela imininingwane "
-            "elungisiweyo."
+            "Ukubalwa lokhu akukagcinwa. Lungisa imininingwane, ubusuhlola njalo uqinisekise."
         ),
         "pending": (
-            "Sicela uqinisekise, ulungise, kumbe ukhansele ukubalwa lokhu ungakathumeli "
-            "okunye."
+            "Sicela uqinisekise, ulungise, kumbe ukhansele ukubalwa lokhu ungakathumeli okunye."
         ),
         "confirm_command": "Qinisekisa ukubalwa",
         "cancel_command": "Khansela ukubalwa",

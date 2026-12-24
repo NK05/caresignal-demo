@@ -42,7 +42,10 @@ class FakeClinicalAI:
         return ClinicalAIResult(
             value=AIPatientDraft(
                 language="nd",
-                content="Ithimba lakho selihlole imininingwane. Sicela ulandele uhlelo oluvunyelwene lomtholampilo.",
+                content=(
+                    "Ithimba lakho selihlole imininingwane. "
+                    "Sicela ulandele uhlelo oluvunyelwene lomtholampilo."
+                ),
                 requires_clinician_approval=True,
             ),
             request_id="resp_draft_synthetic",
@@ -72,7 +75,12 @@ def headers(user: str = "doctor") -> dict[str, str]:
 
 def start_review(client: TestClient) -> None:
     base = f"/api/v1/clinician/tasks/{TASK_ID}"
-    assert client.post(f"{base}/assign", headers=headers(), json={"clinician_id": CLINICIAN_IDS["doctor"]}).status_code == 200
+    assert (
+        client.post(
+            f"{base}/assign", headers=headers(), json={"clinician_id": CLINICIAN_IDS["doctor"]}
+        ).status_code
+        == 200
+    )
     assert client.post(f"{base}/acknowledge", headers=headers()).status_code == 200
     assert client.post(f"{base}/start-review", headers=headers()).status_code == 200
 
@@ -103,16 +111,17 @@ def test_ai_patient_draft_still_requires_separate_approval(ai_client) -> None:
     assert message["generation_type"] == GenerationType.AI_DRAFT
     assert message["approval_status"] == "draft"
     assert message["delivery_status"] == "not_sent"
-    assert client.post(
-        f"{base}/approve-message",
-        headers=headers(),
-        json={"message_id": message["message_id"], "send": True},
-    ).status_code == 409
+    assert (
+        client.post(
+            f"{base}/approve-message",
+            headers=headers(),
+            json={"message_id": message["message_id"], "send": True},
+        ).status_code
+        == 409
+    )
 
 
-def test_ai_failure_is_safe_and_creates_no_patient_draft(
-    ai_client, db_session: Session
-) -> None:
+def test_ai_failure_is_safe_and_creates_no_patient_draft(ai_client, db_session: Session) -> None:
     client, provider = ai_client
     start_review(client)
     before = db_session.scalar(select(func.count()).select_from(PatientMessage)) or 0
@@ -136,11 +145,66 @@ def test_ai_failure_is_safe_and_creates_no_patient_draft(
 def test_clinical_ai_endpoints_reject_patient_role(ai_client) -> None:
     client, _provider = ai_client
     patient_headers = headers("rudo")
-    assert client.post(
-        f"/api/v1/clinician/tasks/{TASK_ID}/case-brief", headers=patient_headers
-    ).status_code == 403
-    assert client.post(
-        f"/api/v1/clinician/tasks/{TASK_ID}/ai-draft-message",
-        headers=patient_headers,
-        json={"language": "nd", "clinician_outcome": "Synthetic outcome."},
-    ).status_code == 403
+    assert (
+        client.post(
+            f"/api/v1/clinician/tasks/{TASK_ID}/case-brief", headers=patient_headers
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"/api/v1/clinician/tasks/{TASK_ID}/ai-draft-message",
+            headers=patient_headers,
+            json={"language": "nd", "clinician_outcome": "Synthetic outcome."},
+        ).status_code
+        == 403
+    )
+
+
+@pytest.mark.parametrize("draft_action", ["draft-message", "ai-draft-message"])
+def test_simulator_patient_cannot_read_draft_or_approved_unsent_message(ai_client, draft_action):
+    client, _provider = ai_client
+    start_review(client)
+    base = f"/api/v1/clinician/tasks/{TASK_ID}"
+    payload = (
+        {"language": "nd", "content": "Synthetic clinician response for privacy verification."}
+        if draft_action == "draft-message"
+        else {"language": "nd", "clinician_outcome": "Follow-up reviewed by the clinician."}
+    )
+    drafted = client.post(f"{base}/{draft_action}", headers=headers(), json=payload)
+    assert drafted.status_code == 200
+    message = drafted.json()["messages"][0]
+    message_id = message["message_id"]
+
+    def assert_hidden():
+        for patient in ("nomsa", "rudo"):
+            patient_headers = headers(patient)
+            history = client.get("/api/v1/patient/conversation", headers=patient_headers).json()
+            assert message_id not in {row["message_id"] for row in history["messages"]}
+            follow_up = client.get("/api/v1/patient/follow-up", headers=patient_headers).json()
+            assert follow_up["latest_care_message"] is None
+
+    assert_hidden()
+    approved = client.post(
+        f"{base}/approve-message",
+        headers=headers(),
+        json={"message_id": message_id, "send": False},
+    )
+    assert approved.status_code == 200
+    assert_hidden()
+    sent = client.post(
+        f"{base}/approve-message",
+        headers=headers(),
+        json={"message_id": message_id, "send": True},
+    )
+    assert sent.status_code == 200
+    history = client.get("/api/v1/patient/conversation", headers=headers("nomsa")).json()
+    assert message_id in {row["message_id"] for row in history["messages"]}
+    assert (
+        client.get("/api/v1/patient/follow-up", headers=headers("nomsa")).json()[
+            "latest_care_message"
+        ]["message_id"]
+        == message_id
+    )
+    other = client.get("/api/v1/patient/conversation", headers=headers("rudo")).json()
+    assert message_id not in {row["message_id"] for row in other["messages"]}

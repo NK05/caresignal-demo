@@ -19,7 +19,7 @@ from app.schemas import (
     StructuredReadingInput,
     SubmissionResponse,
 )
-from app.services.readings import create_structured_submission
+from app.services.readings import correct_submission, create_structured_submission
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +38,7 @@ recent_caffeine, feeling_stressed, feeling_unwell. Use only these missed-medicat
 refill_unavailable, forgot, side_effect_concern, other, prefer_not_to_say. Put uncertainty in
 ambiguities instead of guessing. requires_confirmation must always be true.
 """.strip()
+
 
 @dataclass(frozen=True)
 class ProviderExtraction:
@@ -134,6 +135,7 @@ def extract_conversational_submission(
     channel: Channel,
     provider: ExtractionProvider,
     received_at: datetime | None = None,
+    correction_of: str | None = None,
 ) -> ConversationalExtractionResponse:
     started_at = monotonic()
     request_time = received_at or utc_now()
@@ -205,16 +207,29 @@ def extract_conversational_submission(
             fallback_to_structured_form=True,
         )
 
-    submission = create_structured_submission(
-        db,
-        patient=patient,
-        actor_user_id=actor_user_id,
-        language=extraction.language,
-        candidate=candidate,
-        channel=channel,
-        original_message=message,
-        model_request_id=provider_result.request_id,
-    )
+    if correction_of is not None:
+        # Validate the replacement before closing the original pending candidate.
+        _original, submission = correct_submission(
+            db,
+            submission_id=correction_of,
+            patient=patient,
+            actor_user_id=actor_user_id,
+            language=extraction.language,
+            candidate=candidate,
+            original_message=message,
+            model_request_id=provider_result.request_id,
+        )
+    else:
+        submission = create_structured_submission(
+            db,
+            patient=patient,
+            actor_user_id=actor_user_id,
+            language=extraction.language,
+            candidate=candidate,
+            channel=channel,
+            original_message=message,
+            model_request_id=provider_result.request_id,
+        )
     logger.info(
         "ai_extraction_succeeded",
         extra={

@@ -1,6 +1,6 @@
+import { apiBase, clinicianSession } from "../../../../../lib/demo-session";
 import { NextResponse } from "next/server";
 
-const defaultClinicianUserId = "20000000-0000-4000-8000-000000000001";
 
 export const dynamic = "force-dynamic";
 
@@ -9,16 +9,11 @@ export async function GET(
   context: { params: Promise<{ taskId: string }> },
 ) {
   const { taskId } = await context.params;
-  const apiBaseUrl = (process.env.CARESIGNAL_API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000/api/v1").replace(
-    /\/$/,
-    "",
-  );
-  const clinicianUserId =
-    process.env.CARESIGNAL_DEMO_CLINICIAN_USER_ID ?? defaultClinicianUserId;
+  const clinicianUserId = await clinicianSession();
 
   try {
     const response = await fetch(
-      `${apiBaseUrl}/clinician/tasks/${encodeURIComponent(taskId)}`,
+      `${apiBase}/clinician/tasks/${encodeURIComponent(taskId)}`,
       {
         cache: "no-store",
         headers: {

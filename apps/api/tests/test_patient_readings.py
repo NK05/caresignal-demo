@@ -6,11 +6,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.content import patient_text
 from app.database import get_db
 from app.main import app
 from app.models import (
     AuditEvent,
     BloodPressureReading,
+    Language,
     ReadingSubmission,
     ReviewTask,
     RuleEvaluation,
@@ -375,8 +377,8 @@ def test_triggered_evaluation_creates_one_task_and_later_evidence_reuses_it(
     )
     assert first_confirmation.status_code == 200
     assert first_confirmation.json()["care_team_notified"] is True
-    assert first_confirmation.json()["acknowledgement"] == (
-        "Reading confirmed. Your care team has been notified for review."
+    assert first_confirmation.json()["acknowledgement"] == patient_text(
+        Language.SHONA, "confirmed_notified"
     )
 
     tasks = db_session.scalars(
@@ -477,3 +479,212 @@ def test_confirmation_rolls_back_when_task_synchronization_fails(
     )
     assert db_session.scalar(select(func.count()).select_from(RuleEvaluation)) == evaluations_before
     assert db_session.scalar(select(func.count()).select_from(ReviewTask)) == tasks_before
+
+
+def test_measurement_instant_survives_sqlite_confirmation_and_history(
+    patient_client: TestClient,
+) -> None:
+    submitted = _submit(patient_client)
+    expected = datetime(2026, 7, 17, 8, 30, tzinfo=UTC)
+    assert datetime.fromisoformat(submitted["candidate_payload"]["measured_at"]) == expected
+    confirmed = patient_client.post(
+        f"/api/v1/patient/submissions/{submitted['id']}/confirm",
+        headers=_headers("tariro"),
+    )
+    assert confirmed.status_code == 200
+    instant = datetime.fromisoformat(confirmed.json()["reading"]["measured_at"])
+    assert instant.tzinfo is not None and instant == expected
+    history = patient_client.get("/api/v1/patient/readings", headers=_headers("tariro"))
+    saved = next(row for row in history.json() if row["submission_id"] == submitted["id"])
+    assert datetime.fromisoformat(saved["measured_at"]) == expected
+
+
+def test_patient_language_preferences_are_owned_validated_and_persisted(patient_client):
+    other = patient_client.get("/api/v1/patient/profile", headers=_headers("rudo")).json()
+    assert (
+        patient_client.patch(
+            "/api/v1/patient/preferences", json={"preferred_language": "sn"}
+        ).status_code
+        == 401
+    )
+    assert (
+        patient_client.patch(
+            "/api/v1/patient/preferences",
+            headers=_headers("doctor"),
+            json={"preferred_language": "sn"},
+        ).status_code
+        == 403
+    )
+    assert (
+        patient_client.patch(
+            "/api/v1/patient/preferences",
+            headers=_headers("tariro"),
+            json={"preferred_language": "xx"},
+        ).status_code
+        == 422
+    )
+    changed = patient_client.patch(
+        "/api/v1/patient/preferences", headers=_headers("tariro"), json={"preferred_language": "sn"}
+    )
+    assert changed.status_code == 200
+    assert changed.json()["preferred_language"] == "sn"
+    assert (
+        patient_client.get("/api/v1/patient/conversation", headers=_headers("tariro")).json()[
+            "preferred_language"
+        ]
+        == "sn"
+    )
+    assert patient_client.get("/api/v1/patient/profile", headers=_headers("rudo")).json() == other
+
+
+def test_structured_confirmation_uses_saved_patient_language(patient_client):
+    updated = patient_client.patch(
+        "/api/v1/patient/preferences", headers=_headers("tariro"), json={"preferred_language": "sn"}
+    )
+    assert updated.status_code == 200
+    submitted = _submit(patient_client)
+    confirmed = patient_client.post(
+        f"/api/v1/patient/submissions/{submitted['id']}/confirm", headers=_headers("tariro")
+    )
+    assert confirmed.status_code == 200
+    assert confirmed.json()["acknowledgement"] == patient_text(Language.SHONA, "confirmed")
+
+
+def test_confirmation_retry_does_not_recreate_resolved_work(patient_client, db_session):
+    from app.seed import CLINICIAN_IDS
+
+    submitted = patient_client.post(
+        "/api/v1/patient/submissions/structured",
+        headers=_headers("tawanda"),
+        json=_candidate(medication_taken="no", missed_medication_reason_code="forgot"),
+    ).json()
+    url = f"/api/v1/patient/submissions/{submitted['id']}/confirm"
+    original = patient_client.post(url, headers=_headers("tawanda"))
+    assert original.status_code == 200
+    task = db_session.scalar(
+        select(ReviewTask).where(ReviewTask.patient_id == PATIENT_IDS["tawanda"])
+    )
+
+    def counts():
+        return tuple(
+            db_session.scalar(select(func.count()).select_from(model))
+            for model in (
+                BloodPressureReading,
+                RuleEvaluation,
+                ReviewTask,
+                TaskEvidence,
+                AuditEvent,
+            )
+        )
+
+    before = counts()
+    retry = patient_client.post(url, headers=_headers("tawanda"))
+    assert (
+        retry.status_code == 200
+        and retry.json()["reading"]["id"] == original.json()["reading"]["id"]
+    )
+    assert counts() == before
+    for action, body in [
+        ("assign", {"clinician_id": CLINICIAN_IDS["doctor"]}),
+        ("acknowledge", {}),
+        ("start-review", {}),
+        ("resolve", {"outcome_code": "review_completed"}),
+    ]:
+        response = patient_client.post(
+            f"/api/v1/clinician/tasks/{task.id}/{action}", headers=_headers("doctor"), json=body
+        )
+        assert response.status_code == 200, response.text
+    before = counts()
+    for _ in range(2):
+        retry = patient_client.post(url, headers=_headers("tawanda"))
+        assert retry.status_code == 200
+        assert retry.json()["reading"]["id"] == original.json()["reading"]["id"]
+        assert counts() == before
+    assert (
+        patient_client.post(
+            f"/api/v1/clinician/tasks/{task.id}/reopen",
+            headers=_headers("doctor"),
+            json={"reason": ""},
+        ).status_code
+        == 422
+    )
+    assert (
+        patient_client.post(
+            f"/api/v1/clinician/tasks/{task.id}/reopen",
+            headers=_headers("doctor"),
+            json={"reason": "Synthetic review follow-up"},
+        ).status_code
+        == 200
+    )
+    assert (
+        patient_client.post(
+            f"/api/v1/clinician/tasks/{task.id}/resolve",
+            headers=_headers("doctor"),
+            json={"outcome_code": "review_completed"},
+        ).status_code
+        == 200
+    )
+    new = patient_client.post(
+        "/api/v1/patient/submissions/structured",
+        headers=_headers("tawanda"),
+        json=_candidate(medication_taken="no", missed_medication_reason_code="forgot"),
+    ).json()
+    assert (
+        patient_client.post(
+            f"/api/v1/patient/submissions/{new['id']}/confirm", headers=_headers("tawanda")
+        ).status_code
+        == 200
+    )
+    assert counts()[2] == before[2] + 1
+
+
+def test_pending_app_submissions_are_owned_ordered_and_recoverable(patient_client, db_session):
+    from app.models import Channel
+
+    first = _submit(patient_client)
+    # Recover legacy queues without discarding values or mixing channels.
+    original = db_session.get(ReadingSubmission, first["id"])
+    simulator = ReadingSubmission(
+        patient_id=original.patient_id,
+        channel=Channel.WHATSAPP_SIMULATOR,
+        candidate_payload=dict(original.candidate_payload),
+        status=SubmissionStatus.PENDING_CONFIRMATION,
+        language=original.language,
+    )
+    second_row = ReadingSubmission(
+        patient_id=original.patient_id,
+        channel=Channel.APP,
+        candidate_payload=dict(original.candidate_payload),
+        status=SubmissionStatus.PENDING_CONFIRMATION,
+        language=original.language,
+    )
+    db_session.add_all([simulator, second_row])
+    db_session.commit()
+    second = {"id": second_row.id}
+    _submit(patient_client, user_key="rudo")
+    duplicate = patient_client.post(
+        "/api/v1/patient/submissions/structured", headers=_headers("tariro"), json=_candidate()
+    )
+    assert duplicate.status_code == 409
+    url = "/api/v1/patient/submissions/pending"
+    assert patient_client.get(url).status_code == 401
+    assert patient_client.get(url, headers=_headers("doctor")).status_code == 403
+    response = patient_client.get(url, headers=_headers("tariro"))
+    assert response.status_code == 200
+    assert [row["id"] for row in response.json()] == [first["id"], second["id"]]
+    assert (
+        patient_client.post(
+            f"/api/v1/patient/submissions/{first['id']}/reject", headers=_headers("tariro")
+        ).status_code
+        == 200
+    )
+    assert [row["id"] for row in patient_client.get(url, headers=_headers("tariro")).json()] == [
+        second["id"]
+    ]
+    assert (
+        patient_client.post(
+            f"/api/v1/patient/submissions/{second['id']}/confirm", headers=_headers("tariro")
+        ).status_code
+        == 200
+    )
+    assert patient_client.get(url, headers=_headers("tariro")).json() == []

@@ -42,6 +42,7 @@ export interface ClinicianTask {
 }
 
 export interface ClinicianDashboardData {
+  current_clinician: ClinicianOwner;
   generated_at: string;
   synthetic_data: true;
   summary: {

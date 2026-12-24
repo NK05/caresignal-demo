@@ -55,10 +55,10 @@ ClinicalAIProviderDependency = Annotated[ClinicalAIProvider, Depends(get_clinica
 
 @router.get("/dashboard", response_model=ClinicianDashboardResponse)
 def get_clinician_dashboard(
-    _clinician: CurrentClinician,
+    clinician: CurrentClinician,
     db: Annotated[Session, Depends(get_db)],
 ) -> ClinicianDashboardResponse:
-    return build_dashboard(db, now=utc_now())
+    return build_dashboard(db, now=utc_now(), clinician=clinician)
 
 
 @router.get("/tasks", response_model=ClinicianTaskListResponse)
@@ -167,7 +167,10 @@ def create_ai_draft(
         db.rollback()
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="AI drafting is temporarily unavailable. Write a clinician-authored message instead.",
+            detail=(
+                "AI drafting is temporarily unavailable. "
+                "Write a clinician-authored message instead."
+            ),
         ) from error
     return _detail(db, task_id=task_id, clinician=clinician)
 

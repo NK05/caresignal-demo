@@ -1,7 +1,8 @@
-from datetime import datetime
-from typing import Any, Literal
+from datetime import UTC, datetime
+from typing import Annotated, Any, Literal
+from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.config import get_settings
 from app.models import (
@@ -17,6 +18,15 @@ from app.models import (
     TaskStatus,
     UserRole,
 )
+
+
+def response_datetime(value: datetime) -> datetime:
+    # SQLite strips tzinfo from UTC storage; responses must retain an explicit offset.
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+ResponseDatetime = Annotated[datetime, AfterValidator(response_datetime)]
+
 
 SUPPORTED_CONTEXT_CODES = frozenset(
     {
@@ -90,7 +100,7 @@ class StructuredReadingInput(BaseModel):
     def require_timezone(cls, value: datetime) -> datetime:
         if value.tzinfo is None or value.utcoffset() is None:
             raise ValueError("measured_at must include a timezone offset")
-        return value
+        return value.astimezone(UTC)
 
     @field_validator("context_codes")
     @classmethod
@@ -196,8 +206,8 @@ class SubmissionResponse(BaseModel):
     candidate_payload: dict[str, Any]
     status: SubmissionStatus
     language: Language
-    created_at: datetime
-    updated_at: datetime
+    created_at: ResponseDatetime
+    updated_at: ResponseDatetime
 
 
 class ConversationalExtractionResponse(BaseModel):
@@ -219,6 +229,8 @@ class ConversationalExtractionResponse(BaseModel):
 class ConversationSendRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    client_message_id: UUID | None = None
+
     message: str = Field(min_length=1, max_length=1000)
 
     @field_validator("message")
@@ -233,6 +245,8 @@ class ConversationSendRequest(BaseModel):
 class ConversationMessageResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    client_message_id: str | None = None
+
     message_id: str
     direction: MessageDirection
     channel: Channel
@@ -240,10 +254,12 @@ class ConversationMessageResponse(BaseModel):
     content: str
     message_type: Literal["patient", "system", "care_team"]
     delivery_status: DeliveryStatus
-    created_at: datetime
+    created_at: ResponseDatetime
 
 
 class ConversationStateResponse(BaseModel):
+    pending_source: Literal["ai", "demo_script", "structured"] | None = None
+    correction_requested: bool = False
     model_config = ConfigDict(extra="forbid")
 
     channel_label: str
@@ -279,12 +295,12 @@ class ReadingResponse(BaseModel):
     submission_id: str
     systolic: int
     diastolic: int
-    measured_at: datetime
+    measured_at: ResponseDatetime
     medication_taken: MedicationStatus
     missed_medication_reason_code: str | None
     context_codes: list[str]
     note: str | None
-    confirmed_at: datetime
+    confirmed_at: ResponseDatetime
 
 
 class ConfirmationResponse(BaseModel):
@@ -312,6 +328,12 @@ class SubmissionActionResponse(BaseModel):
     status: SubmissionStatus
 
 
+class PatientPreferencesRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    preferred_language: Literal["en", "sn", "nd"]
+
+
 class PatientProfileResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -330,7 +352,7 @@ class PatientCareMessageResponse(BaseModel):
     channel: Channel
     language: Language
     content: str
-    sent_at: datetime
+    sent_at: ResponseDatetime
 
 
 class PatientFollowUpResponse(BaseModel):
@@ -343,7 +365,7 @@ class PatientFollowUpResponse(BaseModel):
         "review_completed",
     ]
     message: str
-    updated_at: datetime | None
+    updated_at: ResponseDatetime | None
     latest_care_message: PatientCareMessageResponse | None
 
 
@@ -361,7 +383,7 @@ class DashboardReadingSummary(BaseModel):
     reading_id: str
     systolic: int
     diastolic: int
-    measured_at: datetime
+    measured_at: ResponseDatetime
     medication_taken: MedicationStatus
 
 
@@ -383,8 +405,8 @@ class ClinicianTaskQueueItem(BaseModel):
     medication_adherence_signal: bool
     assigned_owner: ClinicianOwnerSummary | None
     evidence_count: int
-    opened_at: datetime
-    due_at: datetime | None
+    opened_at: ResponseDatetime
+    due_at: ResponseDatetime | None
     task_age_minutes: int
     overdue: bool
     unacknowledged: bool
@@ -403,8 +425,9 @@ class ClinicianDashboardSummary(BaseModel):
 class ClinicianDashboardResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    generated_at: datetime
+    generated_at: ResponseDatetime
     synthetic_data: Literal[True] = True
+    current_clinician: ClinicianOwnerSummary
     summary: ClinicianDashboardSummary
     tasks: list[ClinicianTaskQueueItem]
     available_owners: list[ClinicianOwnerSummary]
@@ -413,7 +436,7 @@ class ClinicianDashboardResponse(BaseModel):
 class ClinicianTaskListResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    generated_at: datetime
+    generated_at: ResponseDatetime
     synthetic_data: Literal[True] = True
     total: int
     tasks: list[ClinicianTaskQueueItem]
@@ -425,8 +448,8 @@ class ClinicianTaskReadingDetail(BaseModel):
     reading_id: str
     systolic: int
     diastolic: int
-    measured_at: datetime
-    confirmed_at: datetime
+    measured_at: ResponseDatetime
+    confirmed_at: ResponseDatetime
     medication_taken: MedicationStatus
     missed_medication_reason_code: str | None
     context_codes: list[str]
@@ -444,7 +467,7 @@ class ClinicianTaskEvidenceDetail(BaseModel):
     title: str
     reason: str
     source_reference: str
-    evaluated_at: datetime
+    evaluated_at: ResponseDatetime
     observed_values: list[dict[str, Any]]
 
 
@@ -470,7 +493,7 @@ class ClinicianContactAttemptDetail(BaseModel):
     channel: Channel
     outcome_code: str
     note: str | None
-    attempted_at: datetime
+    attempted_at: ResponseDatetime
 
 
 class ClinicianPatientMessageDetail(BaseModel):
@@ -483,10 +506,10 @@ class ClinicianPatientMessageDetail(BaseModel):
     generation_type: GenerationType
     approval_status: ApprovalStatus
     approved_by: str | None
-    approved_at: datetime | None
-    sent_at: datetime | None
+    approved_at: ResponseDatetime | None
+    sent_at: ResponseDatetime | None
     delivery_status: DeliveryStatus
-    created_at: datetime
+    created_at: ResponseDatetime
 
 
 class ClinicianAuditEventDetail(BaseModel):
@@ -496,17 +519,17 @@ class ClinicianAuditEventDetail(BaseModel):
     actor_display_name: str
     event_type: str
     metadata: dict[str, Any]
-    created_at: datetime
+    created_at: ResponseDatetime
 
 
 class ClinicianTaskDetailResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    generated_at: datetime
+    generated_at: ResponseDatetime
     synthetic_data: Literal[True] = True
     task: ClinicianTaskQueueItem
-    acknowledged_at: datetime | None
-    resolved_at: datetime | None
+    acknowledged_at: ResponseDatetime | None
+    resolved_at: ResponseDatetime | None
     outcome_code: str | None
     outcome_note: str | None
     reopened_count: int

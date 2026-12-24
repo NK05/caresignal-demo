@@ -1,5 +1,202 @@
 # CareSignal Change Log
 
+## CS-028 — Continuous chat behavior and truthful message lifecycle
+
+Status: Done — locally verified chat behavior remediation
+Date: 2026-11-29
+Baseline: 5d99714a02119ac687339b731396104df8c73612
+
+Scope: WB-01 through WB-05 from the private WhatsApp interaction audit. Safe visible-tab/focus refresh, bounded mobile history/composer, truthful timestamps and receipt labels, optimistic sending/failure/retry, patient-scoped expiring tab drafts and validated idempotent web send keys. Preserve confirmation, approval, ownership and provisional translation boundaries. No real providers or public deployment.
+
+Delivered:
+- Bounded100dvh chat layout with independent history scrolling and reachable composer; compact-height help area. Latest messages follow only near the bottom; older-message position is preserved with an explicit return control. Confirmation/correction panels open at their first fields. Safety and simulator/provisional-language cues remain visible in the normal layout.
+- Visible-tab5s/focus refresh with overlap prevention, cancellation/15s read deadline, stale-operation guards and reconnect feedback. Refresh pauses during mutations, language saving and correction editing; unsent inputs/editor fields are retained.
+- Bubble timestamps/date changes and truthful Received by CareSignal labels. No clinician-read claim or fabricated Meta receipts.
+- Sending bubble,20s bounded wait, failed/unconfirmed state and explicit retry. Optional UUID request key is patient-namespaced in existing unique message storage; replay returns current owned history without processing/extraction/audit/reading/task duplication. No schema migration.
+- Versioned, validated tab storage: patient-scoped drafts/interrupted sends restore within24h, are never auto-sent, and can be cleared. Blocked storage is nonfatal. BFF rejects stale-patient sends before forwarding text and strips browser-only draft scope. Reload/focus recovery reconciles accepted operation IDs.
+
+Validation:
+- Final full frontend PASS:74 tests/16 files,116.60s. Includes focus/stale-read guards, unsaved editor protection, sender lifecycle/same-key retry, draft isolation/expiry/blocked storage and BFF ownership/forwarding contracts.
+- Targeted API PASS:54 tests,378.24s across conversation/patient reading/webhook files. Web send replay leaves message/audit/submission/reading/task counts unchanged; same UUID from a different patient stays separate; malformed keys422. Not a full API-suite claim.
+- Normal frontend/config lint PASS:49 files,0 errors/warnings/fatal. Ruff check PASS; format PASS52 files. Final frozen-source production webpack and TypeScript PASS,12 static pages. Runtime source hashes unchanged during final build/acceptance.
+- Full repository Playwright/installed Chrome PASS:12 journeys,1.9m, isolated3100/8100, retries0,180s workflow budget/10s assertion timeout. New320/390px synthetic30-message cases verify composer at844px/480px heights, idle incoming refresh without pulling older history, return-to-latest, reload draft recovery, sending/failure/same-key retry, timestamps/receipt text and patient scope switch. Existing recovery/approval/privacy journeys pass, including an already-open patient conversation receiving the separately approved/sent reply on focus. Runtime fixtures pass; favicon-only exclusion unchanged. Fresh mobile screenshots inspected.
+- Failure history retained privately: initial conversation worker failed to start; later full attempt48 tests passed/two worker startup errors. Earlier full71-pass run predates final BFF scope tests. Final full74-pass run is clean. A nonfinal build was stopped after source changed; final frozen build passed. No failures are counted as passes.
+
+Main review3000/8000 restarted from final build without resetting existing data; isolated acceptance stopped after verification. No paid/live providers, real records, public source/profile changes or deployment; no rules/dependency/identity changes. Translations remain provisional; native phone keyboard/actual Meta and clinical validation are not claimed. Single next action: owner reviews the corrected local chat before publication or hosting.
+
+
+## CS-027 — Typed correction retention and unsaved reason preservation
+
+Status: Done — bounded local correction-flow remediation
+Date: 2026-11-28
+Baseline: db55f9946761078943a99ea6fbb6a1561593945d
+
+Scope: LIR2-01 and LIR2-02. Typed correction must retain the patient-owned pending candidate, open/recover the localized editor, and preserve the original on failed or ambiguous text replacement. Valid replacement remains unrecorded until explicit confirmation. The latest unsaved medication reason must survive visibility changes and be omitted when medication is not No. No live providers, publication, rule changes or dependency changes.
+
+Delivered:
+- Correction commands retain the pending candidate and record a patient/submission-scoped correction request. Conversation state exposes that intent so the localized editor opens on send, retry recovery and reload. Repeated requests reuse the intent; explicit cancel remains separate.
+- Failed/invalid/ambiguous text replacement preserves the original. A validated provider-backed replacement uses the existing correction transaction, preserves channel and model/raw-message provenance, and remains unrecorded until explicit confirmation. Test doubles only; no actual model call.
+- Latest unsaved medication reason is controlled state across visibility changes. Submission omits it for Yes/prefer-not-to-say; No restores the edited choice. Existing time/context/note preservation and confirmation replay remain intact.
+
+Verification:
+- Regression first FAILED:3 language API cases lost the candidate;3 frontend cases exposed reset reason/missing typed editors. Final full frontend PASS:63 tests/14 files,89.04s.
+- Targeted API files PASS:76 tests,440.95s. Conversation, patient readings, clinical AI, extraction and webhook files. Includes offline/invalid/ambiguous replacement retention, valid replacement provenance and fresh confirmation, repeated intent, patient isolation and explicit cancellation. Not a new full-API-suite claim.
+- Full repository Playwright/installed Chrome PASS:10 journeys,1.1m, isolated3100/8100. Updated320px Shona/390px Ndebele journeys deliberately lose the typed-command response, recover via retry/reload, verify same candidate, retain edited reason across No→Yes→No, then review/confirm and retry lost confirmation with identical history. Existing approval/privacy/recovery/clinician stories retained. No page/console errors; favicon-only exclusion unchanged. Local total budget180s, assertions10s, retries0.
+- Normal authored frontend/config ESLint PASS:46 files,0 errors/warnings/fatal errors. Production webpack/TypeScript PASS,12 static pages. Ruff check and format PASS,52 files. Initial one-line English template E501 corrected by line wrapping; no text change. No runtime edits after passing checks/build.
+- Git whitespace/portable patch integrity and final local health checks recorded in private handoff. Main review database preserved; isolated acceptance stopped after testing.
+
+No actual providers/Meta, real data, public source/profile changes or deployment. No rule thresholds, clinical protocol, dependencies or identity/strategy changes. Workflow translations remain provisional. Single next action: owner reviews corrected local flows and wording before publication/hosting.
+
+
+## CS-026 — Language review remediation
+
+Status: Done — bounded local language-review remediation
+Date: 2026-11-01; final browser acceptance 2026-11-03
+Baseline: 41d2bb0a56af1a0f31b5b00952ccabbab2f33a70
+
+Scope: LIR-01 stale-load replacement, LIR-02 provider-free correction, LIR-03 confirmation replay history. Acceptance: load/reload blocks competing mutations; localized editor preserves all candidate fields and requires fresh confirmation; lost correction response recovers pending state without losing unsent edits; repeated confirmation leaves message/audit/reading/task counts unchanged. No provider/publication/clinical-validation scope.
+
+Delivered:
+- Initial/retry loading disables competing mutations; request versions prevent stale load snapshots replacing newer state. Unsent message survives retry.
+- Localized prefilled correction editor uses the existing owned correction API, preserves measurement precision and all candidate fields, and requires fresh confirmation. Cancelling the editor leaves the original pending candidate intact. Lost correction responses recover committed revisions or preserve unsent editor fields.
+- Repeated confirmation reads the existing result without adding inbound/outbound messages; reading/task/evaluation/audit behavior remains backend-owned.
+
+Verification:
+- Replay regression FAILED before backend fix; final conversation API file PASS:21 tests, pinned ignored Python3.13.16 (2026-11-01). Includes wrong-patient correction and Shona/Ndebele offline correction, confirmation and replay state counts. No new full-API-suite claim.
+- Full frontend PASS:56 tests/14 files,206.64s; targeted conversation10 tests PASS,16.07s (2026-11-01).
+- Full repository Playwright/installed Chrome PASS:10 journeys,2.9m (2026-11-03), isolated3100/8100. New320px Shona/390px Ndebele cases verify loading lock, editor cancel, complete correction, unchanged pre-confirmation history, refresh, deliberately lost confirmation response and replay with identical messages/exactly one new reading. Existing approval/privacy/clinician flows retained. No app page/console errors; existing favicon-only exclusion unchanged. Editors visually inspected.
+- Authored frontend/config ESLint PASS:46 files,0 errors/warnings/fatal errors. Production webpack/TypeScript build PASS,12 static pages. Ruff check/format PASS,52 files. These checks completed2026-11-01; subsequent changes only browser-test synchronization/selectors and documentation, no runtime changes.
+- Review demo restored to3000/8000 with original database; acceptance instance stopped after testing. Source remains local/unpublished; final Git/patch/health results recorded with handoff.
+
+Failure history: initial API runner/import-path errors and frontend worker startup/termination stalls are not passes. Browser probe fixed exact label/role matching, waiting for sample creation and scoping app alert away from Next route announcer. An unchanged journey exceeded the original90s workflow budget; local final run uses180s total while assertion timeout10s and retries0 stay unchanged. Nov3 first browser preflight expired during API cold startup; bounded import diagnostic then passed. Subsequent9/10 run checked confirmation before correction HTTP response finished; final probe explicitly requires201 before asserting UI state. Earlier failures remain documented; no latency/performance certification or assertion retry masking.
+
+No actual providers/Meta, real records, public changes or deployment. Existing rule thresholds, independent identity and strategy unchanged. General AI quality, fluent/clinical translation review, remote CI, hosting and publication/licensing remain separate. Single next action: owner reviews corrected local flows and provisional wording before publication/hosting.
+
+
+## CS-025 — Visible vernacular conversations
+
+Status: Done — bounded local vernacular acceptance
+Date: 2026-10-31; acceptance completed 2026-11-01
+Baseline: 83f23c46ff4b888c2962749f0e2fc439ef23d6ba
+
+Owner clarified that no vernacular conversation had been visible. Added explicitly prepared local en/sn/nd scripts: message, candidate detail check, explicit confirmation and localized acknowledgement. Shona contains missed-medication/refill context; Ndebele contains a reading with medication taken. These are labelled scripts, not AI interpretation, and call no providers. Source audit/pending_source survives reload; no reading/task before confirmation; patient role/isolation and cancellation retained.
+
+Also delivered localized patient error/channel/history/fallback copy; original-language history/per-message tags; failed preference and unsent-input preservation; preference-save action lock prevents sample-start races. README explains how to use the samples. General free text still requires separately configured AI and falls back safely when unavailable. Provisional translations await fluent/clinical review.
+
+Actual verification:
+- New API examples/cancellation:4 PASS,54.16s, isolated Python3.13.16 using unchanged pinned requirements.14 earlier conversation regressions passed before an incorrect new-test notification assumption failed; no clean full-API-suite claim. Corrected test expectation only; no rule threshold changed.
+- Full frontend:50 PASS /14 files,80.50s, clean sequential run.
+- Full Playwright/Chrome:8 PASS,59.3s, isolated3100/8100. Includes Shona/Ndebele exchanges390px and existing privacy/approval, recovery,320px language and clinician workflows. No application page/console errors (existing favicon exclusion unchanged). Both vernacular screenshots inspected.
+- Production webpack build and TypeScript:PASS, including new sample proxy. No later runtime edits.
+- Ruff check:PASS; Ruff format --check:PASS,52 files. Source whitespace/recovery patch checks recorded with final source handoff.
+- Main review demo restored and both health checks PASS3000/8000 on isolated pinned Python3.13; existing review database preserved. Acceptance server stopped.
+- Final current-source authored frontend/config ESLint: PASS on 2026-11-01,45 files,0 errors,0 warnings,0 fatal errors. Bounded180s attempt timed out;600s run completed successfully on the slow host. Runtime source unchanged since passing build/browser acceptance.
+
+Failure history: initial frontend37 passed with3 worker-start errors (FAIL); subsequent thread/fork attempts stalled/stopped. Python3.14 bounded import diagnostic ended in native access violation; fresh ignored3.13 environment passed the new tests. First browser run6/8 passed with delayed reset/save failures; next7/8 passed with reset ECONNRESET. Added bounded maxRetries:2 only for idempotent isolated test reset; documented Playwright behavior retries only ECONNRESET, never HTTP error codes/assertions. Final full8 passed. In-app connection timed out; repository browser fallback explicitly authorized. No system security changes or dependency declarations changed.
+
+Source stays local/unpublished; no live AI/Meta calls, real patient data, paid resource, public account edits or hosted deployment. Fluent/clinical review, live model quality, remote CI and publication/licensing gates remain separate. Acceptance closed locally on 2026-11-01 after final lint passed. Demo restarted after tool-host interruption; fresh web3000/API8000 health both HTTP200. Next: owner reviews the visible exchanges and provisional wording before publication.
+
+## CS-024 — Confirmation replay and pending recovery
+
+Status: Done — bounded local remediation
+Date: 2026-10-31
+Baseline: bd352fab7f1020d8fabe9e465013a0c12db7da39
+
+Owner requested all IR2-01/02/03 findings fixed. No publication, hosted deployment, actual provider calls or real patient data.
+
+Delivered:
+- Confirmed-reading retries read existing evaluations/task links without task synchronization or other mutations. Regression covers active/resolved retries, reading/evaluation/task/evidence/audit counts, explicit reasoned reopen and genuinely new evidence after resolution.
+- Patient-owned pending APP endpoint, oldest-first legacy queue recovery, same selected patient across home proxy requests. Initial load/refresh/navigation recover confirmation; confirm/reject advances queue. Sequential duplicate creates are rejected409 while an APP candidate awaits review; this is not concurrency/load certification.
+- Lost/unreadable create/correction responses trigger server recovery. Unsent correction fields remain when the old candidate is still pending; recovered revised candidates return to explicit confirmation. No candidate browser storage or silent saving added.
+- Resolved view omits the incompatible active Status choices; active filters preserved.
+
+Verification:
+- Regression first FAILED before fix: resolving then retrying confirmation created extra task/evidence/audit.
+- Final patient API tests:21 PASS; clinical-AI API tests:6 PASS (38.61s), including both draft types and role/isolation boundaries. Targeted27 API tests, not a new full-suite claim.
+- Frontend full suite:45 PASS /14 files,64.26s.
+- Repository Playwright/installed Chrome:6 stories PASS,1.1m, isolated3100/8100 synthetic database. New story covers refresh/navigation, correction then refresh, truncated JSON after server commit, exactly one recovered pending candidate and no new confirmed reading; existing privacy/resolve/reopen/language/320px stories retained. No app page/console errors; existing favicon-only exclusion unchanged.
+- Production Next webpack build including TypeScript and11 static pages: PASS.
+- Authored source/config ESLint: PASS; final patient/clinician changed-file lint: PASS. Ruff check PASS; format check PASS,52 files. git diff --check PASS.
+- Original unchanged isolated API reproducer after fix: task count1→1, same reading ID, new_task_created_by_retry=false. Screenshot of corrected candidate recovered after refresh visually inspected.
+
+Earlier attempts: first build caught an unreachable resolved-label comparison after narrowing to active; corrected before clean build. Initial Ruff check ran before formatting new tests and reported line lengths; final checks pass. Cached guidance CLI used after slow npx startup. No failed attempt counted as acceptance.
+
+Remaining boundaries: source still local/unpublished; remote CI/hosted acceptance, live AI/Meta quality/delivery, fluent/clinical translation/rule review and licensing remain separate. No broader readiness, concurrency or production-healthcare claim.
+
+## CS-023 — Independent audit remediation
+
+Status: Done — local provider-free audit remediation
+Owner: Codex + project owner
+Date: 2026-10-31
+Baseline: f6f761c1d5215515e700b694bd81fc65963a4420
+Branch: complete/synthetic-demo-readiness (local, unpublished)
+
+Scope: Resolve independent review R1–R7. No publication, paid resource, live provider or clinical-validation claim.
+
+Delivered:
+- Patient-facing home and conversation withhold both clinician-authored and controlled AI drafts until separate successful send. Approval-only, malformed/failed delivery and wrong-patient cases are covered. Original isolated reproducer now reports patient_conversation_exposes_draft=false.
+- Backend-selected clinician identity replaces the hardcoded doctor; resolved cases are discoverable and support explicit reasoned reopening.
+- Shared complete candidate summary and correction preserve measurement time, medication, missed reason, all context and optional note. No confirmed reading before explicit save.
+- Patient-owned saved English/Shona/Ndebele preference and localized constrained flows across home, form and simulator. Translations remain provisional pending fluent review.
+- Serial, reset-isolated Playwright stories with runtime-error checks; isolated acceptance ports/database and CI browser acceptance definition. Tailwind source scanning limited to frontend source.
+- Free Render blueprint uses supported HTTPS API routing and a shared generated reset credential. Central server-side API routing and official schema validation; no deployment created.
+
+Final verification:
+- .venv-local Python3.14: pytest apps/api/tests -vv -x: PASS,109 tests,382.03s.
+- Frontend Vitest run: PASS,14 files /42 tests,104.43s.
+- Repository Playwright using installed Chrome: PASS,5 stories,43.5s; approval/send/privacy, correction, language persistence,320px layout, nurse identity and resolve/discover/reopen. No application console/page errors (favicon errors excluded). Screenshots inspected.
+- Production Next webpack build including TypeScript and11 static routes: PASS.
+- Authored frontend source/config ESLint --max-warnings=0: PASS; final changed demo-session.test.ts lint: PASS.
+- Ruff check apps/api: PASS; Ruff format --check: PASS,52 files.
+- Official Render JSON Schema2020-12 validation: PASS. node --check rehearsal and readiness scripts: PASS.
+- Regression first: draft exposure test FAILED before query fix, then both draft types PASS. Original unchanged isolated reproduction rerun: no draft disclosure, no live model calls.
+- Acceptance used3100/8100 with an isolated synthetic database. Review demo restored on3000/8000. Final CUA connection timed out; authorized repository Playwright supplied actual browser verification.
+
+Earlier attempts: worker startup timeouts, incomplete test mock, startup readiness, exact-label locator and stale English fixture assertions were corrected, not counted as passes. Unexpected Next module-resolution startup failure did not recur on build retry. Sequential checks avoided observed host memory pressure. No system security changes.
+
+Remaining separate gates: owner publication review; hosted acceptance and remote CI execution; fluent/clinical translation and rule review; actual AI multilingual quality, real Meta delivery and license/attribution review. This task does not establish production healthcare readiness. Historical CS022 acceptance is superseded by the independent review and this remediation.
+
+## CS-022 — Portfolio demo readiness
+
+Status: Done — local provider-free acceptance only
+Owner: Codex + project owner
+Date: 2026-10-30
+Baseline: 6cf4122ce3523ce61a9d0a1faf3c5e1e0dd396aa
+Branch: complete/synthetic-demo-readiness (local, unpublished)
+
+Scope:
+- Complete a repeatable local synthetic patient-to-clinician-to-patient loop. Original hackathon deadline remains historical. No clinical, live-provider, real WhatsApp, hosted deployment or remote CI acceptance is claimed.
+
+Delivered:
+- Fictional patient/clinician selectors and unified role-scoped HTTP-only demo cookies across proxies. Demo access is explicitly not production authentication.
+- Same-origin reset and overdue controls; server-only tokens and explicit reset confirmation. Browser QA found and fixed Next internal localhost/incoming-host mismatch; cross-origin rejection remains tested.
+- Patient correction, explicit confirmation and recent confirmed history; async conversation form reset fixed; failures preserve retryable inputs.
+- Explicit UTC response timestamps and UTC normalization of incoming structured measurements. Browser QA found a two-hour SQLite serialization shift; regression verifies the same instant through pending, confirmation and history. This does not reconstruct ambiguous timestamps in historical databases; rehearsal uses fictional reset data.
+- One-command provider-free rehearsal, separate database, generated in-memory reset token, owned-process cleanup; optional Python path and production-build rehearsal.
+- Current-scope README, channel-accurate walkthrough and CI definition with external providers disabled. Serial build/test workers for this memory-constrained host. Small pre-existing Python formatting violations fixed without clinical-rule changes.
+- Route, session, correction, form and home-proxy regressions; automated closed-loop browser test added for later execution.
+
+Final validation:
+- Host Python 3.14 isolated environment: python -m pytest apps/api/tests -vv -x: PASS, 97 tests, 350.16s. No live model calls; provider tests use controlled fixtures.
+- ruff check apps/api: PASS. ruff format apps/api --check: PASS, 52 files.
+- apps/web Vitest run: PASS, 10 files / 29 tests, 115.58s.
+- apps/web ESLint . --max-warnings=0: PASS. Explicit src/config lint also PASS.
+- next build apps/web --webpack: PASS, including TypeScript and all routes, after the origin-guard fix. No later frontend runtime edits.
+- node --check scripts/demo.mjs: PASS.
+- Playwright test --list: PASS, 2 tests / 2 files; runner/browser execution NOT RUN. Actual UI acceptance performed in connected in-app browser.
+- Production-mode local browser: PASS reset confirmation, candidate pending/history unchanged, correction then explicit save, consistent measurement time, selected clinician assignment/acknowledgement/review, draft hidden, approved-unsent hidden, separate send, resolution, patient response and another-patient isolation.
+- Provider-free conversation: PASS neutral fallback with no invented extraction; app-channel responses remain distinct from simulator-channel history.
+- Overdue check repeated twice: one escalation audit event, no drafted patient message.
+- Responsive observations: patient home390px, form320px, clinician detail390px fit without horizontal document overflow; desktop1280px inspected. Viewport reset afterwards. This is not cross-browser certification.
+- Console inspected: extension-origin TypeErrors and extension-connection errors observed; no CareSignal application exception identified during the completed flow. This was not a clean extension-free browser environment.
+- git diff --check: PASS. Portable recovery patch/evidence saved in private authoritative workspace.
+
+Earlier attempts:
+- Overlapping dependency installs corrected by one clean npm ci. Initial worker startup/timeouts and a Python3.12 native access violation were not counted as passes. Observed memory pressure; stopped only owned jobs, used sequential verification and a separate installed Python3.14 environment. No system security changes.
+
+Remaining separate work:
+- Source publication review, hosted deployment, external provider accuracy/multilingual checks, real Meta delivery, clinical translation/rule validation and license/attribution review remain separate. Do not describe this as production healthcare software.
+
 ## CS-017 — Hosted demo deployment
 
 Status: Awaiting external deployment
@@ -689,3 +886,24 @@ Delivered:
 Notes:
 - The OpenAI key is stored only in ignored `.env.local`; it was not added to source or test fixtures.
 - TypeScript is pinned to 5.9.3 because TypeScript 7 moved compiler internals that Next.js 16.2.10 does not yet resolve during its dependency check.
+
+## CS-028 local portfolio review (unpublished)
+
+- Recovered the cumulative candidate, separated README and technical guide, added the fictional case tour and dated rehearsal images. Updated the landing page, demo selector and its unit test. Removed the global anchor color override.
+- Local validation: five isolated Node route probes passed with mocked upstream responses. React static rendering and Chrome layout checks at 1280 and 390 pixels showed a low-contrast link, corrected and rechecked. The README preview loaded all three images at both widths and in dark mode.
+- Full dependency installs encountered delays and npm connection resets. Full API, frontend, browser and deployment acceptance remain unconfirmed for this revision. Historical results above apply to their own revisions only.
+
+## CS-028 local validation and screenshot refresh · 2026-12-23
+
+- Local only. Recovered all 41 pinned Python wheels offline. Verified lockfile integrity for npm archives and versions for 496 applicable packages. Restored local executable links. Normal clean Linux npm ci remains a CI check.
+- python -m pytest apps/api/tests -o addopts="" -q passed 126. Ruff check and format --check passed for apps/api (52 files).
+- The initial Vitest run completed 48 tests with two worker startup timeouts. The full rerun via vitest run --reporter=verbose passed all 74 tests in 16 files. ESLint --max-warnings=0 passed. next build --webpack passed including TypeScript and 12 static pages.
+- playwright test against local production services with Chrome passed 12/12 twice. Checked the walkthrough anchor and captured full patient pages, rule evidence, audit timeline and localized conversation examples. Replaced October images.
+- Local Render schema and service wiring checks passed. Aligned dependency constraints and CI cache paths. Automatic deployments require passing checks. No cloud deployment, external providers or GitHub writes.
+
+CS-028 | Local publication candidate
+- Clarified patient and clinician entry points, simplified optional details and reset controls, and added a recorded walkthrough and fresh screenshots of the fictional case.
+- Earlier browser runs timed out during navigation and writes. Wait for the patient route and saved preference, the relevant POST responses and the corrected reading before reload. Kept UI assertions and zero browser retries.
+- Verification on Windows: pytest 126 passed on the unchanged API, Vitest 75 passed across 16 files after worker startup timeouts, Playwright 12 passed against the local production build in Chrome. ESLint, Ruff and Next production build with TypeScript passed.
+- Standard npm ci stalled locally. Used lockfile-verified packages and passed an offline npm ci dry run. A clean Linux CI installation and hosted deployment remain unverified.
+- Checked local preview links and image loading at 390 and 1280 pixels. External AI and WhatsApp disabled. No remote changes.

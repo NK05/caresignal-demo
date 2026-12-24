@@ -1,7 +1,15 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import ApprovalStatus, PatientMessage, PatientProfile, ReviewTask, TaskStatus, User
+from app.models import (
+    ApprovalStatus,
+    DeliveryStatus,
+    PatientMessage,
+    PatientProfile,
+    ReviewTask,
+    TaskStatus,
+    User,
+)
 from app.schemas import PatientCareMessageResponse, PatientFollowUpResponse, PatientProfileResponse
 
 
@@ -26,6 +34,7 @@ def sent_patient_messages(db: Session, patient: PatientProfile) -> list[PatientC
                 PatientMessage.patient_id == patient.id,
                 PatientMessage.approval_status == ApprovalStatus.SENT,
                 PatientMessage.sent_at.is_not(None),
+                PatientMessage.delivery_status.in_((DeliveryStatus.SENT, DeliveryStatus.DELIVERED)),
                 PatientMessage.task_id.is_not(None),
             )
             .order_by(PatientMessage.sent_at.desc(), PatientMessage.id.desc())

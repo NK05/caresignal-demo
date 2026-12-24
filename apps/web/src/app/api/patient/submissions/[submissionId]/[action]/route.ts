@@ -1,15 +1,16 @@
+import { apiBase, patientSession } from "../../../../../../lib/demo-session";
 import { NextResponse } from "next/server";
 
-const patientId = process.env.CARESIGNAL_DEMO_PATIENT_USER_ID ?? "10000000-0000-4000-8000-000000000001";
-const apiBase = (process.env.CARESIGNAL_API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
 
-export async function POST(_request: Request, context: { params: Promise<{ submissionId: string; action: string }> }) {
+export async function POST(request: Request, context: { params: Promise<{ submissionId: string; action: string }> }) {
   const { submissionId, action } = await context.params;
-  if (!new Set(["confirm", "reject"]).has(action)) return NextResponse.json({ detail: "Unsupported action" }, { status: 404 });
+  if (!new Set(["confirm", "reject", "correct"]).has(action)) return NextResponse.json({ detail: "Unsupported action" }, { status: 404 });
   try {
+    const patientId = await patientSession();
     const response = await fetch(`${apiBase}/patient/submissions/${encodeURIComponent(submissionId)}/${action}`, {
       method: "POST",
-      headers: { "X-Demo-Session": patientId },
+      headers: { "X-Demo-Session": patientId, ...(action === "correct" ? { "Content-Type": "application/json" } : {}) },
+      ...(action === "correct" ? { body: await request.text() } : {}),
     });
     const body = await response.json();
     return NextResponse.json(body, { status: response.status });

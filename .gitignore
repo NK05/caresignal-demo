@@ -13,6 +13,8 @@ coverage/
 
 # Python
 .venv/
+.venv-*/
+.npm-cache/
 __pycache__/
 *.py[cod]
 .pytest_cache/

@@ -44,6 +44,7 @@ function task(overrides: Partial<ClinicianTask>): ClinicianTask {
 }
 
 const dashboard: ClinicianDashboardData = {
+  current_clinician: owner,
   generated_at: "2026-07-17T12:00:00Z",
   synthetic_data: true,
   summary: {
@@ -141,4 +142,20 @@ describe("ClinicianDashboardPage", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText("CS-PAT-004")).not.toBeInTheDocument());
   });
+});
+
+it("shows the real nurse and fetches resolved cases", async () => {
+  const nurse = { ...owner, display_name: "Nurse Thandi Ncube", clinician_id: "nurse" };
+  const resolved = task({ status: "resolved", patient_synthetic_identifier: "CS-PAT-RESOLVED" });
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ ...dashboard, current_clinician: nurse }) })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ ...dashboard, current_clinician: nurse, tasks: [resolved] }) });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<ClinicianDashboardPage />);
+  await screen.findByText("Nurse Thandi Ncube");
+  fireEvent.click(screen.getByRole("button", { name: "Resolved cases", exact: true }));
+  await screen.findByText("CS-PAT-RESOLVED");
+  expect(screen.queryByRole("combobox", { name: "Status", exact: true })).not.toBeInTheDocument();
+  expect(fetchMock).toHaveBeenLastCalledWith("/api/clinician/dashboard?status=resolved", expect.any(Object));
+  expect(screen.getByRole("link", { name: "Open task for CS-PAT-RESOLVED" })).toHaveAttribute("href", expect.stringContaining("/clinician/tasks/"));
 });

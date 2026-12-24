@@ -1,15 +1,14 @@
-import { NextResponse } from "next/server";
+import { apiBase, clinicianSession } from "../../../../lib/demo-session";
+import { NextRequest, NextResponse } from "next/server";
 
-const defaultClinicianUserId = "20000000-0000-4000-8000-000000000001";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
-  const apiBaseUrl = (process.env.CARESIGNAL_API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
-  const clinicianUserId = process.env.CARESIGNAL_DEMO_CLINICIAN_USER_ID ?? defaultClinicianUserId;
+export async function GET(request: NextRequest) {
+  const clinicianUserId = await clinicianSession();
 
   try {
-    const response = await fetch(`${apiBaseUrl}/clinician/dashboard`, {
+    const response = await fetch(`${apiBase}/clinician/dashboard`, {
       cache: "no-store",
       headers: {
         Accept: "application/json",
@@ -24,7 +23,15 @@ export async function GET() {
       );
     }
 
-    return NextResponse.json(await response.json());
+    const dashboard = await response.json();
+    if (request.nextUrl.searchParams.get("status") === "resolved") {
+      const tasks = await fetch(`${apiBase}/clinician/tasks?status=resolved`, {
+        cache: "no-store", headers: { Accept: "application/json", "X-Demo-Session": clinicianUserId },
+      });
+      if (!tasks.ok) return NextResponse.json({ detail: "Cannot load resolved cases." }, { status: tasks.status });
+      dashboard.tasks = (await tasks.json()).tasks;
+    }
+    return NextResponse.json(dashboard);
   } catch {
     return NextResponse.json(
       { detail: "Cannot reach the CareSignal API. Check the local API service and try again." },
